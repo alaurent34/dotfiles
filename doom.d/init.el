@@ -169,7 +169,6 @@
         +jupyter
         +journal
         +roam2
-        +hugo
         +noter
         +pandoc
         +present

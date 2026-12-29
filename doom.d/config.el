@@ -303,7 +303,9 @@
   (setq org-clock-persist t)
   (org-clock-persistence-insinuate))
 
-(after! ox-hugo
+(use-package! ox-hugo
+  :after ox
+  :config
   (setq org-hugo-use-code-for-kbd t))
 
 (defun zz/org-reformat-buffer ()

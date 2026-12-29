@@ -52,6 +52,7 @@
 ;; (package! visual-fill-column)
 (package! spacemacs-theme)
 (package! org-super-agenda)
+(package! ox-hugo)
 (package! org-pandoc-import
   :recipe (:host github
            :repo "tecosaur/org-pandoc-import"
