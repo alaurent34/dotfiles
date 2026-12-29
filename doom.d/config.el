@@ -85,7 +85,10 @@
         "~/"))
 (setq al/org-dir (expand-file-name "org" al/local-root))
 ;;(setq al/org-brain-path (expand-file-name "brain" al/org-dir))
-(setq al/projects (expand-file-name "repos" al/local-root))
+(setq al/projects (expand-file-name "projects" al/local-root))
+
+(after! exec-path-from-shell
+  (exec-path-from-shell-initialize))
 
 ;; Org mode
 (after! org
@@ -161,86 +164,120 @@
            :empty-lines 0))))
 
 (after! org-capture
-  (defun org-hugo-new-subtree-post-capture-template ()
-    "Returns `org-capture' template string for new Hugo post.
-See `org-capture-templates' for more information."
-    (let* ((title (read-from-minibuffer "Post Title: ")) ;Prompt to enter the post title
-           (fname (org-hugo-slug title)))
-      (mapconcat #'identity
-                 `(
-                   ,(concat "* TODO " title)
-                   ":PROPERTIES:"
-                   ,(concat ":EXPORT_FILE_NAME: " fname)
-                   ":END:"
-                   "%?\n")          ;Place the cursor here finally
-                 "\n")))
+  (defvar al/hugo-blog-org-dir
+    (expand-file-name "alaurent34.github.io/content-org/blog" al/projects)
+    "Directory holding per-post ox-hugo bundles.")
 
+  (defvar al/hugo--capture-file nil
+    "Target file path for the in-progress Hugo post capture.")
+
+  (defun al/hugo-new-post-template ()
+    "Prompt for Hugo post metadata and return the `org-capture' template string."
+    (require 'ox-hugo)
+    (let* ((title (string-trim (read-string "Post title: ")))
+           (_ (when (string-empty-p title)
+                (user-error "Post title cannot be empty")))
+           (slug (string-trim (read-string "Slug: " (org-hugo-slug title))))
+           (_ (when (string-empty-p slug)
+                (user-error "Post slug cannot be empty")))
+           (file (expand-file-name (format "%s/index.org" slug) al/hugo-blog-org-dir))
+           (_ (when (file-exists-p file)
+                (user-error "Post already exists: %s" file)))
+           (categories (string-join
+                        (completing-read-multiple
+                         "Categories (comma-separated, e.g. tech,urban): "
+                         '("tech" "food" "urban"))
+                        " "))
+           (lang (completing-read "Language: " '("en" "fr") nil t nil nil "en"))
+           (description (string-trim (read-string "Description (optional): "))))
+      (setq al/hugo--capture-file file)
+      (mapconcat
+       #'identity
+       (list (format "#+title: %s" title)
+             "#+date: %<%Y-%m-%d>"
+             (if (string-empty-p description)
+                 "#+description:"
+               (format "#+description: %s" description))
+             (if (string-empty-p categories)
+                 "#+hugo_categories:"
+               (format "#+hugo_categories: %s" categories))
+             "#+hugo_tags:"
+             "#+hugo_draft: true"
+             (format "#+hugo_custom_front_matter: :lang %s" lang)
+             (format "#+hugo_bundle: %s" slug)
+             "#+export_file_name: index"
+             ""
+             "%?\n")
+       "\n")))
+
+  (defun al/hugo-new-post-file ()
+    "Create the bundle directory for the captured post and return its path."
+    (unless al/hugo--capture-file
+      (user-error "No Hugo post capture in progress"))
+    (make-directory (file-name-directory al/hugo--capture-file) t)
+    al/hugo--capture-file)
+
+  (defun al/hugo-prepare-finalize ()
+    "Avoid saving an empty file if the Hugo post capture was aborted."
+    (when org-note-abort
+      (org-capture-put :no-save t)))
+
+  (defun al/hugo-after-finalize ()
+    "Remove the empty bundle directory if the Hugo post capture was aborted."
+    (when (and org-note-abort al/hugo--capture-file)
+      (ignore-errors
+        (delete-directory (file-name-directory al/hugo--capture-file))))
+    (setq al/hugo--capture-file nil))
+
+  (setq org-capture-templates (assoc-delete-all "h" org-capture-templates))
   (add-to-list 'org-capture-templates
-               '("h"                ;`org-capture' binding + h
-                 "Hugo post"
-                 entry
-                 ;; It is assumed that below file is present in `org-directory'
-                 ;; and that it has a "Blog Ideas" heading. It can even be a
-                 ;; symlink pointing to the actual location of all-posts.org!
-                 (file+olp "all-posts.org" "Blog Ideas")
-                 (function org-hugo-new-subtree-post-capture-template))))
+               '("h" "Hugo post" plain
+                 (file al/hugo-new-post-file)
+                 (function al/hugo-new-post-template)
+                 :prepare-finalize al/hugo-prepare-finalize
+                 :after-finalize al/hugo-after-finalize
+                 :empty-lines 0)))
 
 (use-package org-web-tools
   :commands org-web-tools-insert-link-for-url)
 
 (after! org-roam
-
-  (defun my/org-roam-project-finalize-hook ()
-    "Adds the captured project file to `org-agenda-files' if the
-capture was not aborted."
-    ;; Remove the hook since it was added temporarily
-    (remove-hook 'org-capture-after-finalize-hook #'my/org-roam-project-finalize-hook)
-
-    ;; Add project file to the agenda list if the capture was confirmed
-    (unless org-note-abort
-      (with-current-buffer (org-capture-get :buffer)
-        (add-to-list 'org-agenda-files (buffer-file-name)))))
-
-  (defun my/org-roam-find-project ()
-    (interactive)
-    ;; Add the project file to the agenda after capture is finished
-    (add-hook 'org-capture-after-finalize-hook #'my/org-roam-project-finalize-hook)
-
-    ;; Select a project file to open, creating it if necessary
-    (org-roam-node-find
-     nil
-     nil
-     (my/org-roam-filter-by-tag "Project")
-     :templates
-     '(("p" "project" plain "* Goals\n\n%?\n\n* Tasks\n\n** TODO Add initial tasks\n\n* Dates\n\n"
-        :if-new (file+head "%<%Y%m%d%H%M%S>-${slug}.org" "#+title: ${title}\n#+category: ${title}\n#+filetags: Project")
-        :unnarrowed t))))
-
-  (defun my/org-roam-capture-inbox ()
-    (interactive)
-    (org-roam-capture- :node (org-roam-node-create)
-                       :templates '(("i" "inbox" plain "* %?"
-                                     :if-new (file+head "Inbox.org" "#+title: Inbox\n")))))
-
-  (defun my/org-roam-copy-todo-to-today ()
-    (interactive)
-    (let ((org-refile-keep t) ;; Set this to nil to delete the original!
-          (org-roam-dailies-capture-templates
-           '(("t" "tasks" entry "%?"
-              :if-new (file+head+olp "%<%Y-%m-%d>.org" "#+title: %<%Y-%m-%d>\n" ("Tasks")))))
-          (org-after-refile-insert-hook #'save-buffer)
-          today-file
-          pos)
-      (save-window-excursion
-        (org-roam-dailies--capture (current-time) t)
-        (setq today-file (buffer-file-name))
-        (setq pos (point)))
-
-      ;; Only refile if the target file is different than the current file
-      (unless (equal (file-truename today-file)
-                     (file-truename (buffer-file-name)))
-        (org-refile nil nil (list "Tasks" today-file nil pos)))))
-  )
+  
+  ;; Keep the DB in sync automatically
+  (org-roam-db-autosync-mode)
+  
+  ;; Show backlinks panel automatically when opening a note
+  (add-hook 'org-roam-mode-hook #'org-roam-buffer-toggle)
+  
+  ;; Note template: simple timestamped file
+  (setq org-roam-capture-templates
+        '(("n" "note" plain "%?"
+           :target (file+head "%<%Y%m%d%H%M%S>-${slug}.org"
+                              "#+title: ${title}\n#+date: %U\n\n")
+           :unnarrowed t)
+          
+          ("i" "inbox" plain "* %?"
+           :target (file+head "inbox.org"
+                              "#+title: Inbox\n")
+           :unnarrowed t)))
+  
+  ;; Daily notes template 
+  (setq org-roam-dailies-capture-templates
+        '(("d" "daily" entry "* %?"
+           :target (file+head "%<%Y-%m-%d>.org"
+                              "#+title: %<%Y-%m-%d>\n\n* Tasks\n\n* Notes\n\n"))))
+  
+  (setq org-roam-dailies-directory "daily/")
+  
+  ;; Keybinds
+  (map! :leader
+        :prefix ("n r" . "roam")
+        "c" (lambda ()                         ; quick inbox capture
+              (interactive)
+              (org-roam-capture- :node (org-roam-node-create)
+                                 :templates '(("i" "inbox" plain "* %?"
+                                               :target (file+head "inbox.org" "#+title: Inbox\n")
+                                               :unnarrowed t))))))
 
 (after! org-agenda
   ;; (setq org-agenda-prefix-format
@@ -293,6 +330,10 @@ capture was not aborted."
                                      :name "LAPIN"))
   )
 
+;; LSP inlay hints
+(after! lsp-mode
+  (setq lsp-inlay-hints-enable t)
+  (add-hook 'lsp-mode-hook #'lsp-inlay-hints-mode))
 
 ;; Narrow buffer
 (use-package! olivetti
@@ -334,7 +375,7 @@ capture was not aborted."
      (scheme . t)
      (sh . t)
      (sql . t)
-     ;;(sqlite . t)
+     ;; (sqlite . t)
      )))
 
 (use-package! org

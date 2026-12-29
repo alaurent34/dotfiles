@@ -3622,3 +3622,23 @@ unfunction grml_status_feature
 # Local variables:
 # mode: sh
 # End:
+
+. "$HOME/.local/bin/env"
+
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+# >>> Mistral >>>
+export PATH="/home/alaurent/.mistral/bin:$PATH"
+# <<< Mistral <<<
+
+# bun completions
+[ -s "/home/alaurent/.bun/_bun" ] && source "/home/alaurent/.bun/_bun"
+
+# bun
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/alaurent/.local/bin:$PATH"
